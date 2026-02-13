@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Paste Transcript</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f5f5f5;
+            color: #333;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            padding: 40px 20px;
+        }
+        .container {
+            max-width: 700px;
+            width: 100%;
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 8px;
+            font-size: 1.8rem;
+        }
+        .nav-link {
+            text-align: center;
+            margin-bottom: 24px;
+            font-size: 0.9rem;
+        }
+        .nav-link a { color: #555; }
+        textarea {
+            width: 100%;
+            padding: 10px 14px;
+            font-size: 0.9rem;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            outline: none;
+            resize: vertical;
+            min-height: 180px;
+            margin-bottom: 8px;
+            font-family: inherit;
+        }
+        textarea:focus { border-color: #555; }
+        .btn-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 24px;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 1rem;
+            background: #333;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        button:hover { background: #555; }
+        .reset-btn { background: #888; }
+        .reset-btn:hover { background: #666; }
+        .keyword-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .keyword-row select {
+            padding: 6px 10px;
+            font-size: 0.9rem;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            outline: none;
+        }
+        .match-nav {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.9rem;
+            color: #666;
+        }
+        .match-nav button {
+            padding: 4px 10px;
+            font-size: 0.85rem;
+            background: #555;
+        }
+        .match-nav button:hover { background: #333; }
+        .transcript {
+            background: #fff;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            padding: 20px;
+            white-space: pre-wrap;
+            line-height: 1.6;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        mark {
+            background: #fff3a8;
+            padding: 1px 2px;
+            border-radius: 2px;
+        }
+        mark.active {
+            background: #ff9632;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Paste Transcript</h1>
+        <p style="text-align: center; color: #666; font-size: 0.9rem; margin-bottom: 16px;">Paste a transcript copied from YouTube. Timestamps are stripped automatically.</p>
+        <div class="nav-link"><a href="/">URL mode</a> | <a href="/bulk">Bulk mode</a></div>
+        <form method="POST">
+            <textarea name="raw_transcript" placeholder="Paste a YouTube transcript here (timestamps will be removed)...">{{ raw_text }}</textarea>
+            <div class="btn-row">
+                <button type="submit">Process</button>
+                <a href="/paste"><button type="button" class="reset-btn">Reset</button></a>
+            </div>
+        </form>
+        {% if transcript %}
+            <div class="keyword-row">
+                <select id="keyword-select">
+                    <option value="">-- Select keyword group --</option>
+                    {% for key, group in keyword_groups.items() %}
+                        <option value="{{ key }}">{{ group.name }}</option>
+                    {% endfor %}
+                </select>
+                <div class="match-nav" id="match-nav" style="display: none;">
+                    <button type="button" id="prev-match">&#9650;</button>
+                    <span id="match-count"></span>
+                    <button type="button" id="next-match">&#9660;</button>
+                </div>
+            </div>
+            <div class="transcript" id="transcript">{{ transcript }}</div>
+        {% endif %}
+    </div>
+    <script>
+        const keywordGroups = {{ keyword_groups | tojson }};
+        const transcriptEl = document.getElementById('transcript');
+        const originalHtml = transcriptEl ? transcriptEl.innerHTML : '';
+        const select = document.getElementById('keyword-select');
+        const matchNav = document.getElementById('match-nav');
+        const matchCount = document.getElementById('match-count');
+        const prevBtn = document.getElementById('prev-match');
+        const nextBtn = document.getElementById('next-match');
+        let currentMatchIdx = -1;
+
+        function getMarks() {
+            return transcriptEl ? transcriptEl.querySelectorAll('mark') : [];
+        }
+
+        function goToMatch(idx) {
+            const marks = getMarks();
+            if (!marks.length) return;
+            marks.forEach(m => m.classList.remove('active'));
+            if (idx < 0) idx = marks.length - 1;
+            if (idx >= marks.length) idx = 0;
+            currentMatchIdx = idx;
+            marks[idx].classList.add('active');
+            const markTop = marks[idx].offsetTop - transcriptEl.offsetTop;
+            transcriptEl.scrollTo({ top: markTop - transcriptEl.clientHeight / 2, behavior: 'smooth' });
+            matchCount.textContent = (idx + 1) + ' / ' + marks.length;
+        }
+
+        if (prevBtn) prevBtn.addEventListener('click', () => goToMatch(currentMatchIdx - 1));
+        if (nextBtn) nextBtn.addEventListener('click', () => goToMatch(currentMatchIdx + 1));
+
+        if (select) {
+            select.addEventListener('change', () => {
+                const key = select.value;
+                if (transcriptEl) transcriptEl.innerHTML = originalHtml;
+                if (!key) {
+                    if (matchNav) matchNav.style.display = 'none';
+                    currentMatchIdx = -1;
+                    return;
+                }
+
+                const keywords = keywordGroups[key].keywords;
+                const patterns = keywords.map(kw => {
+                    const boundaryMatch = kw.match(/^[\u200b]?=(.+)=$/);
+                    const raw = boundaryMatch ? boundaryMatch[1] : kw;
+                    const escaped = raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    return boundaryMatch ? '\\b' + escaped + '\\b' : escaped;
+                });
+                patterns.sort((a, b) => b.length - a.length);
+                const regex = new RegExp('(' + patterns.join('|') + ')', 'gi');
+
+                if (transcriptEl) {
+                    const highlighted = ('>' + originalHtml + '<').replace(/>([^<]+)</g, (match, text) => {
+                        const h = text.replace(regex, (m) => '<mark>' + m + '</mark>');
+                        return '>' + h + '<';
+                    });
+                    transcriptEl.innerHTML = highlighted.slice(1, -1);
+                }
+
+                const marks = getMarks();
+                if (marks.length > 0) {
+                    matchNav.style.display = 'flex';
+                    currentMatchIdx = -1;
+                    goToMatch(0);
+                } else {
+                    matchNav.style.display = 'flex';
+                    matchCount.textContent = '0 matches';
+                    currentMatchIdx = -1;
+                }
+            });
+        }
+    </script>
+</body>
+</html>

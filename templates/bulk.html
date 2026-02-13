@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bulk YouTube Transcripts</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f5f5f5;
+            color: #333;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            padding: 40px 20px;
+        }
+        .container {
+            max-width: 700px;
+            width: 100%;
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 8px;
+            font-size: 1.8rem;
+        }
+        .nav-link {
+            text-align: center;
+            margin-bottom: 24px;
+            font-size: 0.9rem;
+        }
+        .nav-link a { color: #555; }
+        textarea {
+            width: 100%;
+            padding: 10px 14px;
+            font-size: 1rem;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            outline: none;
+            resize: vertical;
+            min-height: 120px;
+            margin-bottom: 8px;
+            font-family: inherit;
+        }
+        textarea:focus { border-color: #555; }
+        .btn-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 24px;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 1rem;
+            background: #333;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        button:hover { background: #555; }
+        button:disabled { background: #999; cursor: not-allowed; }
+        .reset-btn { background: #888; }
+        .reset-btn:hover { background: #666; }
+        .error {
+            background: #fee;
+            border: 1px solid #fcc;
+            color: #c00;
+            padding: 12px;
+            border-radius: 6px;
+            margin-bottom: 16px;
+        }
+        .progress-container {
+            margin-bottom: 16px;
+            display: none;
+        }
+        .progress-bar {
+            height: 24px;
+            background: #eee;
+            border-radius: 6px;
+            overflow: hidden;
+            margin-bottom: 6px;
+        }
+        .progress-fill {
+            height: 100%;
+            background: #333;
+            border-radius: 6px;
+            transition: width 0.3s ease;
+            width: 0%;
+        }
+        .progress-text {
+            font-size: 0.9rem;
+            color: #666;
+        }
+        .summary {
+            font-size: 0.95rem;
+            color: #666;
+            margin-bottom: 16px;
+            display: none;
+        }
+        .keyword-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 16px;
+            display: none;
+        }
+        .keyword-row select {
+            padding: 6px 10px;
+            font-size: 0.9rem;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            outline: none;
+        }
+        .video-section {
+            margin-bottom: 16px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            background: #fff;
+            overflow: hidden;
+        }
+        .video-header {
+            padding: 12px 16px;
+            background: #eee;
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .video-header:hover { background: #e0e0e0; }
+        .video-header .title { font-weight: 600; }
+        .video-header .author { font-size: 0.9rem; color: #666; }
+        .video-header .arrow { font-size: 0.8rem; color: #888; }
+        .video-header .video-error { color: #c00; font-size: 0.9rem; }
+        .match-badge {
+            background: #fff3a8;
+            color: #333;
+            font-size: 0.8rem;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 10px;
+            margin-left: 8px;
+        }
+        .match-badge.zero { background: #eee; color: #999; }
+        .video-body {
+            display: none;
+            padding: 16px;
+        }
+        .video-body.open { display: block; }
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .toggle-row label {
+            font-size: 0.9rem;
+            cursor: pointer;
+        }
+        .transcript {
+            background: #fafafa;
+            border: 1px solid #eee;
+            border-radius: 4px;
+            padding: 12px;
+            white-space: pre-wrap;
+            line-height: 1.6;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .entry { margin-bottom: 0px; }
+        .timestamp {
+            color: #888;
+            font-size: 0.85rem;
+            margin-right: 8px;
+        }
+        mark {
+            background: #fff3a8;
+            padding: 1px 2px;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Bulk Transcripts</h1>
+        <p style="text-align: center; color: #666; font-size: 0.9rem; margin-bottom: 16px;">Fetch transcripts for multiple videos at once. A 5-second delay is applied between each request to avoid rate limiting.</p>
+        <div class="nav-link"><a href="/">Single mode</a> | <a href="/paste">Paste mode</a></div>
+        <textarea id="urls-input" placeholder="Paste YouTube URLs, one per line (max {{ max_urls }})..."></textarea>
+        <div class="btn-row">
+            <button type="button" id="submit-btn" onclick="startBulk()">Get Transcripts</button>
+            <button type="button" class="reset-btn" onclick="resetAll()">Reset</button>
+        </div>
+        <div class="error" id="error-msg" style="display: none;"></div>
+        <div class="progress-container" id="progress-container">
+            <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+            <div class="progress-text" id="progress-text"></div>
+        </div>
+        <div class="summary" id="summary"></div>
+        <div class="keyword-row" id="keyword-row">
+            <select id="keyword-select">
+                <option value="">-- Select keyword group --</option>
+                {% for key, group in keyword_groups.items() %}
+                    <option value="{{ key }}">{{ group.name }}</option>
+                {% endfor %}
+            </select>
+            <span id="match-count" style="font-size: 0.9rem; color: #666;"></span>
+        </div>
+        <div id="results-container"></div>
+    </div>
+    <script>
+        const keywordGroups = {{ keyword_groups | tojson }};
+        const maxUrls = {{ max_urls }};
+        let allResults = [];
+        const originals = {};
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function buildVideoSection(r, idx) {
+            const titleText = escapeHtml(r.title || r.url);
+            const authorText = r.author ? `<span class="author"> - ${escapeHtml(r.author)}</span>` : '';
+            const errorText = r.error ? `<span class="video-error"> (${escapeHtml(r.error)})</span>` : '';
+
+            let bodyHtml = '';
+            if (r.transcript && r.entries) {
+                let entriesHtml = '';
+                for (const entry of r.entries) {
+                    entriesHtml += `<div class="entry"><span class="timestamp">${escapeHtml(entry.timestamp)}</span>${escapeHtml(entry.text)}</div>`;
+                }
+                bodyHtml = `
+                    <div class="toggle-row">
+                        <input type="checkbox" class="ts-toggle" id="ts-toggle-${idx}" data-index="${idx}">
+                        <label for="ts-toggle-${idx}">Show timestamps</label>
+                    </div>
+                    <div class="transcript ts-view" data-index="${idx}" style="display: none;">${entriesHtml}</div>
+                    <div class="transcript plain-view" data-index="${idx}">${escapeHtml(r.transcript)}</div>
+                `;
+            }
+
+            return `
+                <div class="video-section" data-index="${idx}">
+                    <div class="video-header" onclick="this.nextElementSibling.classList.toggle('open'); this.querySelector('.arrow').textContent = this.nextElementSibling.classList.contains('open') ? '\u25B2' : '\u25BC';">
+                        <div>
+                            <span class="title">${titleText}</span>${authorText}${errorText}
+                        </div>
+                        <span class="arrow">&#9660;</span>
+                    </div>
+                    <div class="video-body">${bodyHtml}</div>
+                </div>
+            `;
+        }
+
+        function bindToggles() {
+            document.querySelectorAll('.ts-toggle').forEach(toggle => {
+                toggle.addEventListener('change', () => {
+                    const idx = toggle.dataset.index;
+                    const tsEl = document.querySelector(`.ts-view[data-index="${idx}"]`);
+                    const plainEl = document.querySelector(`.plain-view[data-index="${idx}"]`);
+                    if (tsEl) tsEl.style.display = toggle.checked ? '' : 'none';
+                    if (plainEl) plainEl.style.display = toggle.checked ? 'none' : '';
+                });
+            });
+        }
+
+        function storeOriginals() {
+            document.querySelectorAll('.transcript').forEach(el => {
+                const key = el.classList.contains('ts-view') ? 'ts' : 'plain';
+                const idx = el.dataset.index;
+                originals[key + '-' + idx] = el.innerHTML;
+            });
+        }
+
+        async function startBulk() {
+            const input = document.getElementById('urls-input');
+            const urls = input.value.trim().split('\n').map(u => u.trim()).filter(u => u);
+            const errorMsg = document.getElementById('error-msg');
+            const progressContainer = document.getElementById('progress-container');
+            const progressFill = document.getElementById('progress-fill');
+            const progressText = document.getElementById('progress-text');
+            const resultsContainer = document.getElementById('results-container');
+            const summary = document.getElementById('summary');
+            const keywordRow = document.getElementById('keyword-row');
+            const submitBtn = document.getElementById('submit-btn');
+
+            errorMsg.style.display = 'none';
+            summary.style.display = 'none';
+            keywordRow.style.display = 'none';
+            resultsContainer.innerHTML = '';
+            allResults = [];
+
+            if (urls.length === 0) {
+                errorMsg.textContent = 'Please enter at least one URL.';
+                errorMsg.style.display = '';
+                return;
+            }
+            if (urls.length > maxUrls) {
+                errorMsg.textContent = `Too many URLs. Maximum is ${maxUrls}.`;
+                errorMsg.style.display = '';
+                return;
+            }
+
+            submitBtn.disabled = true;
+            progressContainer.style.display = '';
+            progressFill.style.width = '0%';
+            progressText.textContent = `0 / ${urls.length}`;
+
+            let successCount = 0;
+
+            for (let i = 0; i < urls.length; i++) {
+                // 2s delay between requests (not before the first)
+                if (i > 0) {
+                    await new Promise(r => setTimeout(r, 5000));
+                }
+
+                progressText.textContent = `Fetching ${i + 1} / ${urls.length}...`;
+
+                try {
+                    const resp = await fetch('/api/fetch', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url: urls[i] })
+                    });
+                    const result = await resp.json();
+                    allResults.push(result);
+                    if (result.transcript) successCount++;
+
+                    resultsContainer.insertAdjacentHTML('beforeend', buildVideoSection(result, i));
+                    bindToggles();
+                    storeOriginals();
+                } catch (e) {
+                    allResults.push({ url: urls[i], error: 'Request failed' });
+                    resultsContainer.insertAdjacentHTML('beforeend', buildVideoSection({ url: urls[i], error: 'Request failed' }, i));
+                }
+
+                const pct = Math.round(((i + 1) / urls.length) * 100);
+                progressFill.style.width = pct + '%';
+                progressText.textContent = `${i + 1} / ${urls.length} done`;
+            }
+
+            submitBtn.disabled = false;
+            summary.textContent = `${successCount} of ${urls.length} videos processed successfully`;
+            summary.style.display = '';
+            keywordRow.style.display = 'flex';
+
+            // Reset keyword select
+            document.getElementById('keyword-select').value = '';
+            document.getElementById('match-count').textContent = '';
+        }
+
+        function resetAll() {
+            document.getElementById('urls-input').value = '';
+            document.getElementById('error-msg').style.display = 'none';
+            document.getElementById('progress-container').style.display = 'none';
+            document.getElementById('summary').style.display = 'none';
+            document.getElementById('keyword-row').style.display = 'none';
+            document.getElementById('results-container').innerHTML = '';
+            allResults = [];
+        }
+
+        // Keyword highlighting
+        const select = document.getElementById('keyword-select');
+        const matchCountEl = document.getElementById('match-count');
+
+        if (select) {
+            select.addEventListener('change', () => {
+                const key = select.value;
+                // Reset all transcripts and remove badges
+                document.querySelectorAll('.transcript').forEach(el => {
+                    const k = el.classList.contains('ts-view') ? 'ts' : 'plain';
+                    const idx = el.dataset.index;
+                    if (originals[k + '-' + idx]) el.innerHTML = originals[k + '-' + idx];
+                });
+                document.querySelectorAll('.match-badge').forEach(b => b.remove());
+
+                if (!key) {
+                    matchCountEl.textContent = '';
+                    return;
+                }
+
+                const keywords = keywordGroups[key].keywords;
+                const patterns = keywords.map(kw => {
+                    const boundaryMatch = kw.match(/^[\u200b]?=(.+)=$/);
+                    const raw = boundaryMatch ? boundaryMatch[1] : kw;
+                    const escaped = raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    return boundaryMatch ? '\\b' + escaped + '\\b' : escaped;
+                });
+                patterns.sort((a, b) => b.length - a.length);
+                const regex = new RegExp('(' + patterns.join('|') + ')', 'gi');
+
+                let totalCount = 0;
+
+                document.querySelectorAll('.plain-view').forEach(el => {
+                    const orig = originals['plain-' + el.dataset.index];
+                    if (!orig) return;
+                    let videoCount = 0;
+                    const highlighted = ('>' + orig + '<').replace(/>([^<]+)</g, (match, text) => {
+                        const h = text.replace(regex, (m) => { videoCount++; totalCount++; return '<mark>' + m + '</mark>'; });
+                        return '>' + h + '<';
+                    });
+                    el.innerHTML = highlighted.slice(1, -1);
+
+                    // Add badge to this video's header
+                    const section = el.closest('.video-section');
+                    if (section) {
+                        const header = section.querySelector('.video-header > div');
+                        const badge = document.createElement('span');
+                        badge.className = 'match-badge' + (videoCount === 0 ? ' zero' : '');
+                        badge.textContent = videoCount + ' match' + (videoCount !== 1 ? 'es' : '');
+                        header.appendChild(badge);
+                    }
+                });
+
+                document.querySelectorAll('.ts-view').forEach(el => {
+                    const orig = originals['ts-' + el.dataset.index];
+                    if (!orig) return;
+                    el.innerHTML = orig.replace(/>([^<]+)</g, (match, text) => {
+                        const h = text.replace(regex, (m) => '<mark>' + m + '</mark>');
+                        return '>' + h + '<';
+                    });
+                });
+
+                matchCountEl.textContent = totalCount + ' match' + (totalCount !== 1 ? 'es' : '') + ' found';
+            });
+        }
+    </script>
+</body>
+</html>
